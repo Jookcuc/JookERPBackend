@@ -49,14 +49,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     );
   }
 
-  return {
-    id: payload.sub,        // ← cambiar userId por id
-    email: payload.email,
-    role: user.role?.name || 'user',
-    roleId: payload.role,
-    verified: payload.verified,
-    companyId: payload.companyId,
-  };
+    return {
+      id: payload.sub,
+      userId: payload.sub,
+      email: payload.email,
+      role: user.role?.name || (payload.role === 1 ? 'admin' : 'user'),
+      roleId: payload.role,
+      verified: payload.verified,
+      companyId: payload.companyId,
+    };
 }
 
 }

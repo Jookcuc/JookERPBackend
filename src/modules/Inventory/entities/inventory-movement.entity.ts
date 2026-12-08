@@ -6,6 +6,8 @@ export enum MovementType {
   SALIDA_VENTA = 'SALIDA_VENTA',
   DEVOLUCION = 'DEVOLUCION',
   AJUSTE_MANUAL = 'AJUSTE_MANUAL',
+  CONSUMO_PRODUCCION = 'CONSUMO_PRODUCCION',
+  ENTRADA_PRODUCCION = 'ENTRADA_PRODUCCION',
 }
 
 @Entity('inventory_movement')
@@ -25,7 +27,7 @@ export class InventoryMovement {
   @Column({ name: 'movement_type', type: 'varchar', length: 50 })
   movementType: MovementType;
 
-  @Column({ type: 'int' })
+  @Column({ type: 'numeric', precision: 12, scale: 2 })
   quantity: number;
 
   @Column({ type: 'text', nullable: true })

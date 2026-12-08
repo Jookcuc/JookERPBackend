@@ -50,6 +50,9 @@ export class Invoice {
   @Column({ name: 'payment_conditions', type: 'text', nullable: true })
   paymentConditions: string;
 
+  @Column({ name: 'payment_method', type: 'varchar', length: 50, nullable: true, default: 'TRANSFERENCIA' })
+  paymentMethod: string;
+
   @Column({ name: 'voucher_url', type: 'text', nullable: true })
   voucherUrl: string;
 

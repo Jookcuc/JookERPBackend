@@ -74,6 +74,15 @@ export class CreateProductDto {
   minStock?: number = 1;
 
   @ApiPropertyOptional({
+    example: 'Kg',
+    description: 'Unidad de medida (Kg, Lt, Uds, etc.)',
+    default: 'Uds',
+  })
+  @IsOptional()
+  @IsString()
+  unit?: string = 'Uds';
+
+  @ApiPropertyOptional({
     example: 2,
     nullable: true,
     description: 'ID del descuento del catalogo a asociar al producto',

@@ -47,11 +47,14 @@ export class Product {
   })
   salePrice: number;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: 'numeric', precision: 12, scale: 2, default: 0 })
   stock: number;
 
   @Column({ name: 'min_stock', type: 'int', default: 1 })
   minStock: number;
+
+  @Column({ length: 50, default: 'Uds', nullable: true })
+  unit?: string;
 
   @Column({ length: 50, default: 'No aplica' })
   discount: string;

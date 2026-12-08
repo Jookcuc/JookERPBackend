@@ -23,6 +23,12 @@ export class Contact {
   @Column({ length: 255 })
   name: string;
 
+  @Column({ length: 50, nullable: true })
+  rif: string;
+
+  @Column({ name: 'taxpayer_type', length: 50, nullable: true })
+  taxpayerType: string;
+
   @Column({ length: 255, nullable: true })
   email: string;
 

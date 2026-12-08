@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseIntPipe, Request } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { CompanyService } from './company.service';
 import { CreateCompanyDto } from './dtos/create-company.dto';
@@ -10,6 +10,20 @@ import { Public } from '../../common/decorators/public.decorator';
 @Controller('admin/companies')
 export class CompanyController {
   constructor(private readonly companyService: CompanyService) {}
+
+  @Get('profile/my-company')
+  @ApiOperation({ summary: 'Obtener datos fiscales de la empresa actual' })
+  getMyCompany(@Request() req: any) {
+    const companyId = req.user?.companyId || 8;
+    return this.companyService.findOne(companyId);
+  }
+
+  @Patch('profile/my-company')
+  @ApiOperation({ summary: 'Actualizar datos fiscales de la empresa actual' })
+  updateMyCompany(@Request() req: any, @Body() dto: UpdateCompanyDto) {
+    const companyId = req.user?.companyId || 8;
+    return this.companyService.update(companyId, dto);
+  }
 
   @Public()
   @Post()

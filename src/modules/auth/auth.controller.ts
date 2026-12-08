@@ -7,6 +7,9 @@ import {
   Get,
   UseGuards,
   Request,
+  Patch,
+  Param,
+  ParseIntPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -194,7 +197,32 @@ export class AuthController {
     description: 'No autorizado',
   })
   async getProfile(@Request() req) {
-    return this.authService.getProfile(req.user.userId);
+    const userId = req.user?.id || req.user?.userId;
+    return this.authService.getProfile(userId);
+  }
+
+  @Get('company/users')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Obtener todos los usuarios de la empresa (solo admin)',
+    description: 'Retorna los usuarios de la empresa del admin autenticado.',
+  })
+  async getCompanyUsers(@Request() req) {
+    return this.authService.getCompanyUsers(req.user);
+  }
+
+  @Patch('company/users/:id/modules')
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Modificar módulos visibles/permitidos para un usuario (solo admin)',
+    description: 'Actualiza los módulos accesibles para un usuario de la empresa.',
+  })
+  async updateUserModules(
+    @Request() req,
+    @Param('id', ParseIntPipe) targetUserId: number,
+    @Body() body: { allowedModules: string[] },
+  ) {
+    return this.authService.updateUserModules(req.user, targetUserId, body.allowedModules);
   }
 
   @Public()

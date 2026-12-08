@@ -247,6 +247,34 @@ export class TransactionsService {
     return this.transactionRepo.save(transaction);
   }
 
+  async createDirectExpense(
+    data: {
+      amount: number;
+      category?: string;
+      bankId?: number;
+      method?: string;
+      reference?: string;
+      description?: string;
+      date?: Date;
+    },
+    user: AuthenticatedUser,
+  ): Promise<Transaction> {
+    const transaction = this.transactionRepo.create({
+      companyId: user.companyId,
+      bankId: data.bankId,
+      reference: data.reference || `EGRESO-${Date.now().toString().slice(-4)}`,
+      category: data.category || 'Materia Prima',
+      status: 'Completada',
+      amount: -Math.abs(data.amount),
+      method: data.method || 'Transferencia',
+      description: data.description || 'Egreso por compra de materia prima',
+      movement: MovementType.SALIDA,
+      date: data.date || new Date(),
+    });
+
+    return this.transactionRepo.save(transaction);
+  }
+
   private buildFilteredQuery(
     filters: FilterSubset,
     companyId: number,

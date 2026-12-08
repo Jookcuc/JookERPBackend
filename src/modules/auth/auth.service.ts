@@ -3,6 +3,8 @@ import {
   UnauthorizedException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
+  NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -186,7 +188,7 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto) {
-    const { email, password } = loginDto;
+    const { email, password, rememberMe } = loginDto;
 
     const user = await this.userRepository.findOne({
       where: { email: email.toLowerCase() },
@@ -208,9 +210,9 @@ export class AuthService {
       );
     }
 
-    this.logger.log(`Login exitoso: ${user.email}`);
+    this.logger.log(`Login exitoso: ${user.email} (rememberMe: ${rememberMe ?? false})`);
 
-    const token = await this.generateToken(user);
+    const token = await this.generateToken(user, rememberMe);
 
     const apiKey = await this.userKeyRepository.findOne({
       where: { userId: user.id, used: true },
@@ -228,9 +230,12 @@ export class AuthService {
           firstName: user.firstName,
           lastName: user.lastName,
           email: user.email,
-          role: user.role?.name || 'user',
+          role: user.role?.name || (user.idRole === 1 ? 'admin' : 'user'),
           companyId: user.companyId,
           emailVerified: user.emailVerified,
+          allowedModules: user.allowedModules
+            ? user.allowedModules.split(',').map((s) => s.trim())
+            : ['finanzas', 'hr', 'condominium', 'marketing-leads'],
         },
       },
     };
@@ -328,11 +333,72 @@ export class AuthService {
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
-      role: user.role?.name || 'user',
+      role: user.role?.name || (user.idRole === 1 ? 'admin' : 'user'),
       companyId: user.companyId,
       emailVerified: user.emailVerified,
+      allowedModules: user.allowedModules
+        ? user.allowedModules.split(',').map((s) => s.trim())
+        : ['finanzas', 'hr', 'condominium', 'marketing-leads'],
       apiKey: apiKey?.keyValue,
       createdAt: user.createdAt,
+    };
+  }
+
+  async getCompanyUsers(currentUser: any) {
+    const isAdmin = currentUser.role === 'admin' || currentUser.roleId === 1;
+    if (!isAdmin) {
+      throw new ForbiddenException('Solo los administradores pueden consultar usuarios de la empresa');
+    }
+
+    const users = await this.userRepository.find({
+      where: { companyId: currentUser.companyId },
+      relations: ['role'],
+      order: { id: 'ASC' },
+    });
+
+    return users.map((u) => ({
+      id: u.id,
+      firstName: u.firstName,
+      lastName: u.lastName,
+      email: u.email,
+      role: u.role?.name || (u.idRole === 1 ? 'admin' : 'user'),
+      roleId: u.idRole,
+      companyId: u.companyId,
+      emailVerified: u.emailVerified,
+      allowedModules: u.allowedModules
+        ? u.allowedModules.split(',').map((s) => s.trim()).filter(Boolean)
+        : ['finanzas', 'hr', 'condominium', 'marketing-leads'],
+      createdAt: u.createdAt,
+    }));
+  }
+
+  async updateUserModules(currentUser: any, targetUserId: number, allowedModules: string[]) {
+    const isAdmin = currentUser.role === 'admin' || currentUser.roleId === 1;
+    if (!isAdmin) {
+      throw new ForbiddenException('Solo los administradores pueden modificar módulos de usuarios');
+    }
+
+    const user = await this.userRepository.findOne({
+      where: { id: targetUserId, companyId: currentUser.companyId },
+      relations: ['role'],
+    });
+
+    if (!user) {
+      throw new NotFoundException('Usuario no encontrado en tu empresa');
+    }
+
+    const modulesStr = Array.isArray(allowedModules) ? allowedModules.join(',') : '';
+    user.allowedModules = modulesStr;
+    await this.userRepository.save(user);
+
+    return {
+      success: true,
+      message: 'Módulos actualizados exitosamente',
+      data: {
+        id: user.id,
+        email: user.email,
+        allowedModules: allowedModules,
+      },
     };
   }
 
@@ -354,7 +420,7 @@ export class AuthService {
     return this.verificationCodeRepository.save(verificationCode);
   }
 
-  private async generateToken(user: User): Promise<string> {
+  private async generateToken(user: User, rememberMe = false): Promise<string> {
     const payload = {
       sub: user.id,
       email: user.email,
@@ -363,7 +429,12 @@ export class AuthService {
       verified: user.emailVerified,
     };
 
-    return this.jwtService.sign(payload);
+    // Si rememberMe es true, el token se emite por 365 días (1 año) para que la sesión no expire
+    const expiresIn = rememberMe
+      ? '365d'
+      : (this.configService.get<string>('JWT_EXPIRATION') || '24h');
+
+    return this.jwtService.sign(payload, { expiresIn } as any);
   }
 
   private async generateApiKey(userId: number): Promise<UserKey> {

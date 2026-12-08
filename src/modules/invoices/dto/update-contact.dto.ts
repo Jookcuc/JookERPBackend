@@ -14,6 +14,18 @@ export class UpdateContactDto {
   @MaxLength(255)
   name?: string;
 
+  @ApiPropertyOptional({ example: 'J-12345678-0', description: 'RIF o Cédula fiscal' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  rif?: string;
+
+  @ApiPropertyOptional({ example: 'ORDINARIO', description: 'Tipo de contribuyente' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  taxpayerType?: string;
+
   @ApiPropertyOptional({ example: 'nuevo@lopez.com' })
   @IsOptional()
   @IsEmail()

@@ -31,6 +31,11 @@ export class FilterProductDto {
   @IsInt()
   typeId?: number;
 
+  @ApiPropertyOptional({ example: 'RAW_MATERIAL', description: 'Clasificación: ALL, RAW_MATERIAL, PRODUCT' })
+  @IsOptional()
+  @IsString()
+  classification?: string;
+
   @ApiPropertyOptional({ example: '2025-01-01', description: 'Fecha inicio ingreso (YYYY-MM-DD)' })
   @IsOptional()
   @IsDateString()

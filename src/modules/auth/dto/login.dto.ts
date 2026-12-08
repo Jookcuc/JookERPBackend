@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength, Matches, Length } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, IsOptional, IsBoolean } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -17,4 +17,13 @@ export class LoginDto {
   @IsNotEmpty({ message: 'La contraseña es requerida' })
   @IsString()
   password: string;
+
+  @ApiProperty({
+    example: true,
+    description: 'Mantener sesión iniciada en el equipo',
+    required: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  rememberMe?: boolean;
 }

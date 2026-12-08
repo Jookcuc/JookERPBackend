@@ -26,14 +26,20 @@ export class CreateSalesInvoiceDto {
   @IsDateString()
   issueDate: string;
 
-  @ApiProperty({ example: '2026-03-18', description: 'Fecha de vencimiento' })
+  @ApiPropertyOptional({ example: '2026-03-18', description: 'Fecha de vencimiento (opcional)' })
+  @IsOptional()
   @IsDateString()
-  dueDate: string;
+  dueDate?: string;
 
-  @ApiProperty({ example: 'FV-0001', description: 'Numero de factura' })
+  @ApiPropertyOptional({ example: 'FAC-0001', description: 'Numero de factura (opcional, generado automaticamente)' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  invoiceNumber: string;
+  invoiceNumber?: string;
+
+  @ApiPropertyOptional({ example: 'TRANSFERENCIA', description: 'Forma de pago: EFECTIVO o TRANSFERENCIA' })
+  @IsOptional()
+  @IsString()
+  paymentMethod?: string;
 
   @ApiProperty({ example: 250000, description: 'Monto total de la factura' })
   @Type(() => Number)

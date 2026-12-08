@@ -12,6 +12,11 @@ import {
   InventoryMovement,
   MovementType,
 } from '../Inventory/entities/inventory-movement.entity';
+import { RawMaterial } from '../Inventory/entities/raw-material.entity';
+import {
+  RawMaterialMovement,
+  RawMaterialMovementType,
+} from '../Inventory/entities/raw-material-movement.entity';
 import { Company } from '../company/entities/company.entity';
 import { S3Service } from '../s3/s3.service';
 import { TransactionsService } from '../transactions/transactions.service';
@@ -138,6 +143,7 @@ interface PreparedInvoicePayload {
   totalAmount: number;
   status?: InvoiceStatus;
   paymentConditions?: string;
+  paymentMethod?: string;
   voucherUrl?: string;
   bankId?: number;
   items: ResolvedInvoiceItem[];
@@ -160,6 +166,10 @@ export class InvoicesService {
     private readonly movementRepo: Repository<InventoryMovement>,
     @InjectRepository(Company)
     private readonly companyRepo: Repository<Company>,
+    @InjectRepository(RawMaterial)
+    private readonly rawMaterialRepo: Repository<RawMaterial>,
+    @InjectRepository(RawMaterialMovement)
+    private readonly rawMaterialMovementRepo: Repository<RawMaterialMovement>,
     private readonly transactionsService: TransactionsService,
     private readonly s3Service: S3Service,
   ) {}
@@ -177,11 +187,45 @@ export class InvoicesService {
     return this.createPreparedInvoice(prepared, user);
   }
 
+  async getNextInvoiceNumber(type: InvoiceType, user: any) {
+    const invoices = await this.invoiceRepo.find({
+      where: {
+        companyId: user.companyId,
+        invoiceType: type,
+      },
+      select: ['invoiceNumber'],
+    });
+
+    let maxNum = 0;
+    for (const inv of invoices) {
+      const match = (inv.invoiceNumber || '').match(/\d+/);
+      if (match) {
+        const parsed = parseInt(match[0], 10);
+        if (!isNaN(parsed) && parsed > maxNum) {
+          maxNum = parsed;
+        }
+      }
+    }
+
+    const nextNumber = maxNum + 1;
+    const prefix = type === InvoiceType.VENTA ? 'FAC-' : 'COM-';
+    const nextNumberFormatted = String(nextNumber).padStart(4, '0');
+    return {
+      nextNumber,
+      prefix,
+      nextNumberFormatted,
+      fullCode: `${prefix}${nextNumberFormatted}`,
+    };
+  }
+
   private async createPreparedInvoice(
     dto: PreparedInvoicePayload,
     user: any,
   ): Promise<Invoice> {
-    this.ensureDueDateAfterIssueDate(dto.issueDate, dto.dueDate);
+    const effectiveDueDate = dto.dueDate || dto.issueDate;
+    if (dto.dueDate && dto.dueDate !== dto.issueDate) {
+      this.ensureDueDateAfterIssueDate(dto.issueDate, dto.dueDate);
+    }
 
     const exists = await this.invoiceRepo.findOne({
       where: {
@@ -201,13 +245,14 @@ export class InvoicesService {
       contactId: dto.contactId,
       invoiceNumber: dto.invoiceNumber,
       issueDate: dto.issueDate,
-      dueDate: dto.dueDate,
+      dueDate: effectiveDueDate,
       totalAmount: dto.totalAmount,
       status: dto.status ?? InvoiceStatus.PENDIENTE,
       paymentConditions: dto.paymentConditions,
+      paymentMethod: dto.paymentMethod,
       voucherUrl: dto.voucherUrl,
       bankId: dto.bankId,
-      userId: user.id,
+      userId: user.id || user.userId || 1,
       companyId: user.companyId,
       items: dto.items.map((item) =>
         this.itemRepo.create({
@@ -226,7 +271,43 @@ export class InvoicesService {
       if (dto.invoiceType === InvoiceType.VENTA) {
         product.stock -= item.quantity;
       } else {
-        product.stock += item.quantity;
+        product.stock = Number(product.stock) + Number(item.quantity);
+        if (Number(item.unitPrice) > 0) {
+          product.cost = Number(item.unitPrice);
+        }
+
+        // Si este producto es una materia prima o está vinculado a un RawMaterial
+        const rawMaterial = await this.rawMaterialRepo.findOne({
+          where: [
+            { productId: product.id, companyId: user.companyId },
+            { code: product.code, companyId: user.companyId },
+          ],
+        });
+
+        if (rawMaterial) {
+          const newRmStock = Number(rawMaterial.stock) + Number(item.quantity);
+          rawMaterial.stock = newRmStock;
+          if (Number(item.unitPrice) > 0) {
+            rawMaterial.cost = Number(item.unitPrice); // Actualiza el último valor por kilo/unidad
+          }
+          if (!rawMaterial.productId) {
+            rawMaterial.productId = product.id;
+          }
+          await this.rawMaterialRepo.save(rawMaterial);
+
+          await this.rawMaterialMovementRepo.save(
+            this.rawMaterialMovementRepo.create({
+              companyId: user.companyId,
+              rawMaterialId: rawMaterial.id,
+              userId: user.id || user.userId || 1,
+              movementType: RawMaterialMovementType.INGRESO,
+              quantity: item.quantity,
+              stockAfter: newRmStock,
+              relatedDocument: dto.invoiceNumber,
+              justification: `Ingreso por compra vía Factura ${dto.invoiceNumber}`,
+            }),
+          );
+        }
       }
 
       await this.productRepo.save(product);
@@ -280,15 +361,24 @@ export class InvoicesService {
       InvoiceType.VENTA,
     );
 
+    let finalInvoiceNumber = dto.invoiceNumber?.trim();
+    if (!finalInvoiceNumber) {
+      const next = await this.getNextInvoiceNumber(InvoiceType.VENTA, user);
+      finalInvoiceNumber = next.fullCode;
+    } else if (!finalInvoiceNumber.toUpperCase().startsWith('FAC-')) {
+      finalInvoiceNumber = `FAC-${finalInvoiceNumber.padStart(4, '0')}`;
+    }
+
     return {
       invoiceType: InvoiceType.VENTA,
       contactId: contact.id,
-      invoiceNumber: dto.invoiceNumber,
+      invoiceNumber: finalInvoiceNumber,
       issueDate: dto.issueDate,
-      dueDate: dto.dueDate,
+      dueDate: dto.dueDate || dto.issueDate,
       totalAmount: dto.totalAmount,
       status: dto.status ?? InvoiceStatus.PENDIENTE,
       paymentConditions: dto.paymentConditions,
+      paymentMethod: dto.paymentMethod || 'TRANSFERENCIA',
       bankId: dto.bankId,
       items,
     };
@@ -310,10 +400,18 @@ export class InvoicesService {
       InvoiceType.COMPRA,
     );
 
+    let finalInvoiceNumber = dto.invoiceNumber?.trim();
+    if (!finalInvoiceNumber) {
+      const next = await this.getNextInvoiceNumber(InvoiceType.COMPRA, user);
+      finalInvoiceNumber = next.fullCode;
+    } else if (!finalInvoiceNumber.toUpperCase().startsWith('COM-')) {
+      finalInvoiceNumber = `COM-${finalInvoiceNumber.padStart(4, '0')}`;
+    }
+
     return {
       invoiceType: InvoiceType.COMPRA,
       contactId: contact.id,
-      invoiceNumber: dto.invoiceNumber,
+      invoiceNumber: finalInvoiceNumber,
       issueDate: dto.issueDate,
       dueDate: dto.dueDate,
       totalAmount: dto.totalAmount,
@@ -443,24 +541,10 @@ export class InvoicesService {
     }
 
     const [data, total] = await qb.getManyAndCount();
-    const dataWithDownloadUrl = await Promise.all(
-      data.map(async (invoice) => {
-        if (invoice.invoiceType !== InvoiceType.VENTA) {
-          return invoice;
-        }
-
-        const pdf = await this.downloadSalesInvoicePdf(invoice.id, user);
-
-        return {
-          ...invoice,
-          downloadUrl: pdf.downloadUrl,
-          downloadUrlExpiresAt: pdf.expiresAt,
-          pdfFileUrl: pdf.fileUrl,
-          pdfFilename: pdf.filename,
-          pdfKey: pdf.key,
-        };
-      }),
-    );
+    const dataWithDownloadUrl = data.map((invoice) => ({
+      ...invoice,
+      downloadUrl: invoice.voucherUrl || null,
+    }));
 
     return {
       data: dataWithDownloadUrl,
@@ -604,20 +688,20 @@ export class InvoicesService {
 
   async findAllClientContactsList(
     user: any,
-  ): Promise<Array<Pick<Contact, 'id' | 'name'>>> {
+  ): Promise<Array<Pick<Contact, 'id' | 'name' | 'rif' | 'email' | 'phone' | 'address' | 'taxpayerType'>>> {
     return this.findContactsListByType(ContactType.CLIENTE, user);
   }
 
   async findAllSupplierContactsList(
     user: any,
-  ): Promise<Array<Pick<Contact, 'id' | 'name'>>> {
+  ): Promise<Array<Pick<Contact, 'id' | 'name' | 'rif' | 'email' | 'phone' | 'address' | 'taxpayerType'>>> {
     return this.findContactsListByType(ContactType.PROVEEDOR, user);
   }
 
   private async findContactsListByType(
     type: ContactType,
     user: any,
-  ): Promise<Array<Pick<Contact, 'id' | 'name'>>> {
+  ): Promise<Array<Pick<Contact, 'id' | 'name' | 'rif' | 'email' | 'phone' | 'address' | 'taxpayerType'>>> {
     const where: any = { companyId: user.companyId, type };
     if (user.role === 2) {
       where.userId = user.id;
@@ -625,7 +709,7 @@ export class InvoicesService {
 
     return this.contactRepo.find({
       where,
-      select: ['id', 'name'],
+      select: ['id', 'name', 'rif', 'email', 'phone', 'address', 'taxpayerType'],
       order: { name: 'ASC' },
     });
   }
@@ -1926,11 +2010,12 @@ export class InvoicesService {
     issueDate: string | Date,
     dueDate: string | Date,
   ): void {
+    if (!dueDate) return;
     assertDateRange(
       issueDate,
       dueDate,
-      'La fecha de vencimiento debe ser mayor a la fecha de emision',
-      { allowEqual: false },
+      'La fecha de vencimiento debe ser mayor o igual a la fecha de emision',
+      { allowEqual: true },
     );
   }
 }

@@ -20,10 +20,10 @@ export class CreatePurchaseInvoiceDto {
   @IsInt()
   supplierId: number;
 
-  @ApiProperty({ example: 'FC-0001', description: 'Numero de factura' })
+  @ApiPropertyOptional({ example: 'COM-0001', description: 'Numero de factura (opcional, generado automaticamente)' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  invoiceNumber: string;
+  invoiceNumber?: string;
 
   @ApiProperty({ example: '2026-03-03', description: 'Fecha de emision' })
   @IsDateString()

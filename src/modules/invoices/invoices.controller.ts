@@ -52,6 +52,15 @@ export class InvoicesController {
     private readonly invoiceExtractionService: InvoiceExtractionService,
   ) {}
 
+  @Get('next-number')
+  @ApiOperation({ summary: 'Obtener el próximo número correlativo de factura' })
+  getNextNumber(
+    @Query('type') type: InvoiceType,
+    @Request() req: RequestWithUser,
+  ) {
+    return this.invoicesService.getNextInvoiceNumber(type, req.user);
+  }
+
   @Post('sales')
   @ApiOperation({ summary: 'Crear factura de venta' })
   @ApiResponse({

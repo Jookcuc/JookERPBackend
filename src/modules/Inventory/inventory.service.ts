@@ -345,7 +345,7 @@ export class InventoryService {
   }
 
   async findAllProducts(filters: FilterProductDto, user: any) {
-    const { name, code, minPrice, maxPrice, typeId, startDate, endDate } =
+    const { name, code, minPrice, maxPrice, typeId, classification, startDate, endDate } =
       filters;
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 5;
@@ -366,6 +366,11 @@ export class InventoryService {
     if (name) qb.andWhere('p.name ILIKE :name', { name: `%${name}%` });
     if (code) qb.andWhere('p.code ILIKE :code', { code: `%${code}%` });
     if (typeId) qb.andWhere('p.type_id = :typeId', { typeId });
+    if (classification === 'RAW_MATERIAL') {
+      qb.andWhere('type.name ILIKE :mp', { mp: '%Materia Prima%' });
+    } else if (classification === 'PRODUCT') {
+      qb.andWhere('(type.name NOT ILIKE :mp OR type.name IS NULL)', { mp: '%Materia Prima%' });
+    }
     if (minPrice !== undefined) {
       qb.andWhere('p.sale_price >= :minPrice', { minPrice });
     }
@@ -388,17 +393,28 @@ export class InventoryService {
     };
   }
 
-  async findAllProductsList(
-    user: any,
-  ): Promise<Array<Pick<Product, 'id' | 'name'>>> {
+  async findAllProductsList(user: any) {
     const where: any = { companyId: user.companyId };
     if (user.role === 2) where.userId = user.id;
 
-    return this.productRepo.find({
+    const products = await this.productRepo.find({
       where,
-      select: ['id', 'name'],
+      relations: ['type'],
       order: { name: 'ASC' },
     });
+
+    return products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      code: p.code,
+      cost: Number(p.cost) || 0,
+      salePrice: Number(p.salePrice) || 0,
+      stock: Number(p.stock) || 0,
+      unit: p.unit || ((p.type?.name || '').toLowerCase().includes('materia') ? 'Kg' : 'Uds'),
+      typeId: p.typeId,
+      typeName: p.type?.name || '',
+      isRawMaterial: (p.type?.name || '').toLowerCase().includes('materia'),
+    }));
   }
 
   async findOneProduct(id: number, user: any): Promise<Product> {
